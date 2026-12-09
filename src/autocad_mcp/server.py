@@ -450,6 +450,12 @@ async def lps(
                      type "ring" (IEC type B, default): ring electrode around the
                      building joined to every test joint. type "rods" (IEC type A):
                      an earth pit with a vertical rod outside each test joint.
+      bom          — data: {width_m, length_m, level, height_m?, earthing?, path?, ...}
+                     Bill of materials for the same layout: conductors, clips,
+                     connectors, test joints, earthing. earthing = "ring", "rods" or
+                     "none". path ending .xlsx or .csv saves a file. Optional:
+                     spacing_m, clip_spacing_m (1), allowance_pct (5), ring_offset_m,
+                     rod_length_m, pit_offset_m, tj_height_m (1), burial_m (0.5).
     """
     from autocad_mcp.lps import draw as lps_draw
     from autocad_mcp.lps import standards as lps_standards
@@ -460,6 +466,14 @@ async def lps(
             name, values = lps_standards.level(data["level"])
             return _json({"ok": True, "payload": {name: values}})
         return _json({"ok": True, "payload": lps_standards.LPL})
+    if operation == "bom":
+        from autocad_mcp.lps import bom as lps_bom
+
+        rows, summary = lps_bom.compute_bom(data)
+        payload = {"summary": summary, "rows": rows}
+        if data.get("path"):
+            payload["file"] = lps_bom.write_bom(rows, data["path"])
+        return _json({"ok": True, "payload": payload})
 
     backend = await get_backend()
     if operation == "setup_layers":

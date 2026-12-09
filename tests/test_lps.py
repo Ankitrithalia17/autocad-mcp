@@ -112,3 +112,48 @@ async def test_earthing_rejects_bad_type():
     await b.initialize()
     r = await draw.draw_earthing(b, {"width_m": 20, "length_m": 10, "type": "mesh"})
     assert not r.ok
+
+
+def _bom_dict(rows):
+    return {r["Item"]: r for r in rows}
+
+
+def test_bom_ring_quantities():
+    from autocad_mcp.lps.bom import compute_bom
+
+    rows, summary = compute_bom({"width_m": 40, "length_m": 25, "level": "II", "height_m": 12})
+    b = _bom_dict(rows)
+    assert summary["down_conductors"] == 14
+    assert b["Air-termination conductor (roof mesh and perimeter)"]["Qty"] == 285.0
+    assert b["Air-termination conductor (roof mesh and perimeter)"]["Qty to order"] == 300  # +5%
+    assert b["Cross connectors (mesh intersections)"]["Qty"] == 6  # (4-1) x (3-1)
+    assert b["T connectors (mesh to perimeter)"]["Qty"] == 10  # 2x3 + 2x2
+    assert b["Down conductor (14 runs x 12 m)"]["Qty"] == 168.0
+    assert b["Test joints"]["Qty"] == 14
+    assert b["Ring earth electrode (type B, 1 m from wall)"]["Qty"] == 138.0
+    assert [r["No."] for r in rows] == list(range(1, len(rows) + 1))
+
+
+def test_bom_rods_and_files(tmp_path):
+    import openpyxl
+
+    from autocad_mcp.lps.bom import compute_bom, write_bom
+
+    rows, summary = compute_bom({"width_m": 20, "length_m": 10, "level": "IV", "earthing": "A"})
+    b = _bom_dict(rows)
+    assert summary["earthing"] == "rods" and summary["rod_total_m"] == 12.0
+    assert b["Earth rods (type A, 3 m each)"]["Qty"] == 4
+    assert b["Earth pits with cover (600 x 600 mm)"]["Qty"] == 4
+    assert "Cross connectors (mesh intersections)" not in b  # 20 x 10 at LPL IV is one cell
+    xlsx = write_bom(rows, str(tmp_path / "bom.xlsx"))
+    ws = openpyxl.load_workbook(xlsx).active
+    assert ws["A3"].value == "No." and ws["B4"].value == rows[0]["Item"]
+    csv_path = write_bom(rows, str(tmp_path / "bom.csv"))
+    assert open(csv_path, encoding="utf-8").read().startswith("No.,Item,Unit,Qty")
+
+
+def test_bom_rejects_bad_earthing():
+    from autocad_mcp.lps.bom import compute_bom
+
+    with pytest.raises(ValueError):
+        compute_bom({"width_m": 20, "length_m": 10, "earthing": "plate"})
