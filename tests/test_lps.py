@@ -7,7 +7,7 @@ import pytest
 
 from autocad_mcp.backends.ezdxf_backend import EzdxfBackend
 from autocad_mcp.lps import draw, standards
-from autocad_mcp.lps.geometry import rect_mesh
+from autocad_mcp.lps.geometry import down_conductors, max_gap, rect_mesh
 
 
 def test_levels_and_aliases():
@@ -46,3 +46,30 @@ async def test_draw_mesh_headless(tmp_path):
     assert set(standards.LAYERS) <= layers
     air_lines = [e for e in doc.modelspace() if e.dxf.layer == "LPS-AIR" and e.dxftype() == "LINE"]
     assert len(air_lines) == 5
+
+
+@pytest.mark.parametrize("w,length,level,expected", [(40, 25, "II", 14), (20, 10, "IV", 4), (30, 18, "III", 8)])
+def test_down_conductor_count_and_spacing(w, length, level, expected):
+    perimeter = [(0, 0), (w, 0), (w, length), (0, length)]
+    spacing = standards.LPL[level]["down_spacing_m"]
+    dcs = down_conductors(perimeter, spacing)
+    assert len(dcs) == expected
+    pts = [dc.point for dc in dcs]
+    assert max_gap(perimeter, pts) <= spacing + 1e-9
+    for corner in perimeter:  # every corner has a down conductor
+        assert any(math.dist(corner, p) < 1e-9 for p in pts)
+    for dc in dcs:  # test joints sit outside the roof outline
+        x, y = dc.test_joint
+        assert not (0 <= x <= w and 0 <= y <= length)
+
+
+async def test_draw_down_conductors_headless():
+    b = EzdxfBackend()
+    await b.initialize()
+    r = await draw.draw_down_conductors(b, {"width_m": 40, "length_m": 25, "level": "II", "height_m": 12})
+    assert r.ok, r.error
+    assert r.payload["down_conductors"] == 14
+    assert r.payload["down_conductor_length_m"] == 168.0
+    ents = list(b._msp)
+    assert sum(1 for e in ents if e.dxftype() == "CIRCLE" and e.dxf.layer == "LPS-DOWN") == 14
+    assert sum(1 for e in ents if e.dxftype() == "LWPOLYLINE" and e.dxf.layer == "LPS-TEST") == 14

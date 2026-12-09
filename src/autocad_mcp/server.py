@@ -441,6 +441,10 @@ async def lps(
       mesh         — data: {width_m, length_m, level, x?, y?, units?, label?}
                      Air-termination mesh over a rectangular roof. x, y = lower-left
                      corner in drawing units; units = "mm" (default), "cm" or "m".
+      down_conductors — data: {width_m, length_m, level, height_m?, spacing_m?, x?, y?,
+                     units?, labels?}  Down conductors at every roof corner and along
+                     each edge (spacing per level unless spacing_m given), each with a
+                     test joint just outside the wall. height_m adds conductor length.
     """
     from autocad_mcp.lps import draw as lps_draw
     from autocad_mcp.lps import standards as lps_standards
@@ -457,6 +461,8 @@ async def lps(
         result = await lps_draw.setup_layers(backend)
     elif operation == "mesh":
         result = await lps_draw.draw_rect_mesh(backend, data)
+    elif operation == "down_conductors":
+        result = await lps_draw.draw_down_conductors(backend, data)
     else:
         return _json({"error": f"Unknown lps operation: {operation}"})
 
