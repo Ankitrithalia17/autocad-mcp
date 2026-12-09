@@ -1,6 +1,6 @@
-"""AutoCAD MCP Server v3.1 — 8 consolidated tools with operation dispatch.
+"""AutoCAD MCP Server v3.1 — consolidated tools with operation dispatch.
 
-Tools: drawing, entity, layer, block, annotation, pid, view, system
+Tools: drawing, entity, layer, block, annotation, pid, lps, view, system
 """
 
 from __future__ import annotations
@@ -415,6 +415,50 @@ async def pid(
         )
     else:
         return _json({"error": f"Unknown pid operation: {operation}"})
+
+    return await add_screenshot_if_available(result, include_screenshot)
+
+
+# ==========================================================================
+# 6b. lps — Lightning protection layouts (LPS Draw add-on)
+# ==========================================================================
+
+
+@mcp.tool(annotations={"title": "Lightning Protection (LPS) Layouts", "readOnlyHint": False}, structured_output=False)
+@_safe("lps")
+async def lps(
+    operation: str,
+    data: dict | None = None,
+    include_screenshot: bool = False,
+) -> ToolResult:
+    """Lightning protection system (LPS) layouts to IEC 62305-3.
+
+    Outputs are draft layouts for a qualified engineer to check.
+
+    Operations:
+      standards    — data: {level?}  Protection-level values (mesh, sphere, spacing).
+      setup_layers — Create the standard LPS layers.
+      mesh         — data: {width_m, length_m, level, x?, y?, units?, label?}
+                     Air-termination mesh over a rectangular roof. x, y = lower-left
+                     corner in drawing units; units = "mm" (default), "cm" or "m".
+    """
+    from autocad_mcp.lps import draw as lps_draw
+    from autocad_mcp.lps import standards as lps_standards
+
+    data = data or {}
+    if operation == "standards":
+        if "level" in data:
+            name, values = lps_standards.level(data["level"])
+            return _json({"ok": True, "payload": {name: values}})
+        return _json({"ok": True, "payload": lps_standards.LPL})
+
+    backend = await get_backend()
+    if operation == "setup_layers":
+        result = await lps_draw.setup_layers(backend)
+    elif operation == "mesh":
+        result = await lps_draw.draw_rect_mesh(backend, data)
+    else:
+        return _json({"error": f"Unknown lps operation: {operation}"})
 
     return await add_screenshot_if_available(result, include_screenshot)
 
