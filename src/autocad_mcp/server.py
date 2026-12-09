@@ -445,6 +445,11 @@ async def lps(
                      units?, labels?}  Down conductors at every roof corner and along
                      each edge (spacing per level unless spacing_m given), each with a
                      test joint just outside the wall. height_m adds conductor length.
+      earthing     — data: {width_m, length_m, level, type?, spacing_m?, ring_offset_m?,
+                     rod_length_m?, pit_offset_m?, x?, y?, units?, labels?}
+                     type "ring" (IEC type B, default): ring electrode around the
+                     building joined to every test joint. type "rods" (IEC type A):
+                     an earth pit with a vertical rod outside each test joint.
     """
     from autocad_mcp.lps import draw as lps_draw
     from autocad_mcp.lps import standards as lps_standards
@@ -463,6 +468,8 @@ async def lps(
         result = await lps_draw.draw_rect_mesh(backend, data)
     elif operation == "down_conductors":
         result = await lps_draw.draw_down_conductors(backend, data)
+    elif operation == "earthing":
+        result = await lps_draw.draw_earthing(backend, data)
     else:
         return _json({"error": f"Unknown lps operation: {operation}"})
 

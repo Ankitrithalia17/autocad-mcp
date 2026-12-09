@@ -7,7 +7,7 @@ import pytest
 
 from autocad_mcp.backends.ezdxf_backend import EzdxfBackend
 from autocad_mcp.lps import draw, standards
-from autocad_mcp.lps.geometry import down_conductors, max_gap, rect_mesh
+from autocad_mcp.lps.geometry import down_conductors, max_gap, nearest_on_rect_edge, rect_mesh
 
 
 def test_levels_and_aliases():
@@ -73,3 +73,42 @@ async def test_draw_down_conductors_headless():
     ents = list(b._msp)
     assert sum(1 for e in ents if e.dxftype() == "CIRCLE" and e.dxf.layer == "LPS-DOWN") == 14
     assert sum(1 for e in ents if e.dxftype() == "LWPOLYLINE" and e.dxf.layer == "LPS-TEST") == 14
+
+
+def test_nearest_on_rect_edge():
+    rect = [(-1, -1), (11, -1), (11, 6), (-1, 6)]
+    assert nearest_on_rect_edge((0, 3), rect) == (-1, 3)
+    assert nearest_on_rect_edge((12, 3), rect) == (11, 3)
+    assert nearest_on_rect_edge((5, -0.5), rect) == (5, -1)
+
+
+async def test_earthing_ring_headless():
+    b = EzdxfBackend()
+    await b.initialize()
+    r = await draw.draw_earthing(b, {"width_m": 40, "length_m": 25, "level": "II"})
+    assert r.ok, r.error
+    p = r.payload
+    assert p["type"] == "ring" and p["test_joints_connected"] == 14
+    assert p["ring_length_m"] == 2 * (40 + 25 + 4)
+    assert 0 < p["connection_length_m"] < 14 * 1.0  # each link shorter than the 1 m offset
+    earth = [e for e in b._msp if e.dxf.layer == "LPS-EARTH"]
+    assert sum(1 for e in earth if e.dxftype() == "LWPOLYLINE") == 1
+    assert sum(1 for e in earth if e.dxftype() == "LINE") == 14
+
+
+async def test_earthing_rods_headless():
+    b = EzdxfBackend()
+    await b.initialize()
+    r = await draw.draw_earthing(b, {"width_m": 20, "length_m": 10, "level": "IV", "type": "A", "rod_length_m": 2.5})
+    assert r.ok, r.error
+    p = r.payload
+    assert p["type"] == "rods" and p["earth_pits"] == 4 and p["rod_total_m"] == 10.0
+    assert math.isclose(p["connection_length_m"], 4 * 1.5)
+    assert sum(1 for e in b._msp if e.dxftype() == "CIRCLE" and e.dxf.layer == "LPS-EARTH") == 4
+
+
+async def test_earthing_rejects_bad_type():
+    b = EzdxfBackend()
+    await b.initialize()
+    r = await draw.draw_earthing(b, {"width_m": 20, "length_m": 10, "type": "mesh"})
+    assert not r.ok
